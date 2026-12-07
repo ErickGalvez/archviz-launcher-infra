@@ -146,15 +146,21 @@ function addLog(source, msg, type='info') {
 // stays responsive (other requests aren't blocked, just that one).
 const EXEC_TIMEOUT_MS = 8000;
 
+// Every process this server starts gets windowsHide: true. The G741 app starts this server detached (so it keeps running while the app
+// updates or restarts), and a detached process has no console of its own: without windowsHide, each taskkill, tasklist, netstat, git or
+// powershell call below would flash a console window on the host. Under listener_service.bat it changes nothing visible. The windows the
+// stream bats open themselves (`start "PS Signalling Server" ...`, UE5) still appear: start gives them their own consoles.
+const HIDDEN = { windowsHide: true };
+
 function killByImageName(name) {
   return new Promise(resolve => {
-    exec(`taskkill /F /IM ${name}`, { timeout: EXEC_TIMEOUT_MS }, err => resolve(!err)); // resolves true if something was actually found and killed
+    exec(`taskkill /F /IM ${name}`, { timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, err => resolve(!err)); // resolves true if something was actually found and killed
   });
 }
 
 function isProcessRunning(name) {
   return new Promise(resolve => {
-    exec(`tasklist /FI "IMAGENAME eq ${name}" /NH`, { timeout: EXEC_TIMEOUT_MS }, (err, stdout) => {
+    exec(`tasklist /FI "IMAGENAME eq ${name}" /NH`, { timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, (err, stdout) => {
       resolve(!err && !!stdout && stdout.toLowerCase().includes(name.toLowerCase()));
     });
   });
@@ -179,11 +185,11 @@ function isProcessRunning(name) {
 // only this shell) regardless of what it's doing or showing right now.
 function killWilburWrapperShells() {
   return new Promise(resolve => {
-    exec(`wmic process where "CommandLine like '%start_wilbur.bat%'" get ProcessId`, { timeout: EXEC_TIMEOUT_MS }, (err, stdout) => {
+    exec(`wmic process where "CommandLine like '%start_wilbur.bat%'" get ProcessId`, { timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, (err, stdout) => {
       if (err || !stdout) return resolve(false);
       const pids = stdout.split(/\s+/).map(s => s.trim()).filter(s => /^\d+$/.test(s));
       if (pids.length === 0) return resolve(false);
-      Promise.all(pids.map(pid => new Promise(res => exec(`taskkill /F /T /PID ${pid}`, { timeout: EXEC_TIMEOUT_MS }, () => res()))))
+      Promise.all(pids.map(pid => new Promise(res => exec(`taskkill /F /T /PID ${pid}`, { timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, () => res()))))
         .then(() => resolve(true));
     });
   });
@@ -191,7 +197,7 @@ function killWilburWrapperShells() {
 
 function killByPort(port) {
   return new Promise(resolve => {
-    exec('netstat -ano', { timeout: EXEC_TIMEOUT_MS }, (err, stdout) => {
+    exec('netstat -ano', { timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, (err, stdout) => {
       if (err || !stdout) return resolve([]);
       const pids = new Set();
       stdout.split('\n').forEach(line => {
@@ -204,7 +210,7 @@ function killByPort(port) {
         if (localPort === String(port) && /LISTENING/i.test(state) && pid && pid !== '0') pids.add(pid);
       });
       if (pids.size === 0) return resolve([]);
-      Promise.all([...pids].map(pid => new Promise(res => exec(`taskkill /F /PID ${pid}`, { timeout: EXEC_TIMEOUT_MS }, () => res(pid)))))
+      Promise.all([...pids].map(pid => new Promise(res => exec(`taskkill /F /PID ${pid}`, { timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, () => res(pid)))))
         .then(resolve);
     });
   });
@@ -260,7 +266,7 @@ const TURN_FETCH_TIMEOUT_MS = 15000;
 function fetchTurnCredentials() {
   return new Promise(resolve => {
     if (!fs.existsSync(TURN_CREDS_PS1)) return resolve(null);
-    exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${TURN_CREDS_PS1}"`, { timeout: TURN_FETCH_TIMEOUT_MS }, (err, stdout) => {
+    exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${TURN_CREDS_PS1}"`, { timeout: TURN_FETCH_TIMEOUT_MS, ...HIDDEN }, (err, stdout) => {
       if (err || !stdout) return resolve(null);
       const creds = {};
       stdout.split('\n').forEach(line => {
@@ -356,6 +362,7 @@ async function launchPS() {
       env: spawnEnv,
       shell: false,
       stdio: 'ignore',
+      ...HIDDEN,
     });
     batProcess.unref();
     psProcess = batProcess;
@@ -461,6 +468,7 @@ async function launchCF() {
     cwd: BAT_DIR,
     shell: false,
     stdio: 'ignore',
+    ...HIDDEN,
   });
   cfBatProcess.unref();
   cfProcess = cfBatProcess;
@@ -2248,7 +2256,7 @@ const server = http.createServer((req, res) => {
           // Pull the merge locally and exit - listener_service.bat's retry
           // loop relaunches this process fresh with the new code, same
           // self-healing pattern already used everywhere else on the host.
-          exec('git pull', { cwd: BAT_DIR, timeout: EXEC_TIMEOUT_MS }, () => {
+          exec('git pull', { cwd: BAT_DIR, timeout: EXEC_TIMEOUT_MS, ...HIDDEN }, () => {
             addLog('lobby', 'Dev Console: launcher repo updated, restarting to pick up the change.', 'info');
             setTimeout(() => process.exit(0), 500);
           });
