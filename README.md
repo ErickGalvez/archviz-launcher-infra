@@ -264,3 +264,18 @@ Check your upload speed at https://fast.com before the presentation.
 - UE5.4+: Epic introduced `Pixel Streaming 2` — check which plugin your project uses
   in the UE5 Editor under Edit → Plugins → search "Pixel Streaming"
 - The signaling server location and launch flags are the same for both versions
+
+## Local control port (127.0.0.1:3010)
+
+For scripts and AI coding sessions on PC-1: start, stop and check the stream without the admin key.
+
+```
+node launcherctl.js status | launch | stop | tunnel | tunnel-stop | stop-all | logs [query] | update-status | update
+```
+
+`local-control.js` listens on 127.0.0.1:3010 only. The Cloudflare tunnel routes 3000 and 80, never 3010, so it can't be reached from the internet.
+- It refuses any request that isn't from loopback, any that carries Cloudflare or forwarding headers, any `Origin` header (a web page), and any `Host` other than `127.0.0.1:3010` or `localhost:3010` (DNS rebinding).
+- Only the routes above are open. Keys, passes, session mode, the URL and app downloads stay behind the admin key.
+- Accepted requests go to the normal handler with `req.localControl` set, which `isAdmin()` honours. The flag lives on the request object, so no client can set it.
+
+Tests: `node local-control.test.js` (17 checks).

@@ -49,6 +49,9 @@ if (fs.existsSync(KEY_FILE)) {
 }
 
 function isAdmin(req, url) {
+  // Requests that came in through the local control port (local-control.js) already passed its loopback, no-browser
+  // and route allowlist checks there; the flag is set on the request object, so nothing from outside can claim it.
+  if (req.localControl === true) return true;
   const headerKey = req.headers['x-admin-key'];
   const queryKey = url.searchParams.get('key');
   return headerKey === ADMIN_KEY || queryKey === ADMIN_KEY;
@@ -2920,6 +2923,11 @@ server.on('error', (err) => {
     setTimeout(() => process.exit(1), 500);
   } else console.error('[Server] Server error:', err && err.message);
 });
+
+// Local control port (127.0.0.1:3010, not routed by the tunnel): stream controls for processes on this PC without the
+// admin key, e.g. `node launcherctl.js status`. Accepted requests go to the same handler as port 3000.
+const { createLocalControlServer, LOCAL_CONTROL_PORT } = require('./local-control');
+createLocalControlServer((req, res) => server.emit('request', req, res), { log: (m) => console.log('[Local control] ' + m) });
 
 server.listen(PORT, () => {
   console.log('');
