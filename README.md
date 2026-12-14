@@ -210,7 +210,9 @@ A **session** is one run of the stream, from the launch until it is stopped (`lo
 
 If Wilbur writes its logs somewhere else, add `WILBUR_LOG_DIR=<folder>` to `host.config`.
 
-Tests: `node logs.test.js` (22 checks) and `node logs.mutation.js`. The agent's side is in `bridge/bridge.test.js`.
+Tests: `node logs.test.js` (22 checks) and `node logs.mutation.js`.
+
+**Which build is streamed:** `host.config` `UE5_EXE`. The launcher stops, waits for and watches that file's process name (`host-config.js`), so swapping the build is a one-line edit. Tests: `node host-config.test.js` (9 checks). The agent's side is in `bridge/bridge.test.js`.
 
 **QA cases.** The Logs tab's QA cases are shipped in `qa-seed/logs-tab.json`: LA-F1 to LA-F10, each naming the filters to set and the lines to find. On start, the launcher adds each shipped case its QA library has never had, once (`qa-seed.js`):
 - an edited case is never overwritten

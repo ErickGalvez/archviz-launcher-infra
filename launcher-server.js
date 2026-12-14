@@ -22,17 +22,14 @@ const CF_BAT  = path.join(BAT_DIR, 'expose_cloudflare_tunnel.bat');
 
 // Machine-specific settings (host.config, shared with launch_pixelstream.bat
 // and start_wilbur.bat) — one file to edit if this ever runs on a different
-// machine. Only HOST_NAME is actually used here (shown via /api/status so
-// the admin panel/landing page can display which machine is live); the
-// path values exist for the batch scripts, not this file.
+// machine. HOST_NAME is shown via /api/status; UE5_EXE's file name is the
+// process the launcher stops, waits for and watches (host-config.js), so
+// swapping the streamed build is a host.config edit, not a code change.
 const HOST_CONFIG_FILE = path.join(BAT_DIR, 'host.config');
-let HOST_NAME = "Erick's GPU Rig";
-if (fs.existsSync(HOST_CONFIG_FILE)) {
-  fs.readFileSync(HOST_CONFIG_FILE, 'utf8').split('\n').forEach(line => {
-    const m = line.trim().match(/^HOST_NAME=(.+)$/);
-    if (m) HOST_NAME = m[1].trim();
-  });
-}
+const { parseHostConfig } = require('./host-config');
+const HOST_CFG = parseHostConfig(fs.existsSync(HOST_CONFIG_FILE) ? fs.readFileSync(HOST_CONFIG_FILE, 'utf8') : '');
+const HOST_NAME = HOST_CFG.HOST_NAME;
+const UE5_IMAGE = HOST_CFG.UE5_IMAGE;
 
 // ── ADMIN AUTH ───────────────────────────────────────────────
 // This server is reachable from the public internet via the
@@ -215,7 +212,7 @@ function killByPort(port) {
 // manually-closed terminal, or a previous launcher-server.js restart can
 // never block a fresh launch. Launch and Stop are idempotent either way.
 async function killPSProcesses() {
-  const foundUE5 = await killByImageName('ArchVizProject3.exe');
+  const foundUE5 = await killByImageName(UE5_IMAGE);
   const foundWrapper = await killWilburWrapperShells();
   const foundHttp = await killByPort(WILBUR_HTTP_PORT);
   const foundStreamer = await killByPort(WILBUR_STREAMER_PORT);
@@ -228,7 +225,7 @@ async function killPSProcesses() {
     // — poll for real death instead of guessing a fixed delay, so a
     // subsequent launch never races a still-dying process for port 80.
     for (let i = 0; i < 10; i++) {
-      if (!(await isProcessRunning('ArchVizProject3.exe'))) break;
+      if (!(await isProcessRunning(UE5_IMAGE))) break;
       await new Promise(r => setTimeout(r, 500));
     }
   }
@@ -584,7 +581,7 @@ setInterval(async () => {
   // resetting status back to 'stopped' before UE5 ever got the chance to
   // launch. Only 'running' and 'streaming' mean UE5 is expected to exist.
   if (lastPSStatus !== 'running' && lastPSStatus !== 'streaming') return;
-  const stillUp = await isProcessRunning('ArchVizProject3.exe');
+  const stillUp = await isProcessRunning(UE5_IMAGE);
   if (!stillUp) {
     addLog('ps', 'UE5 process is gone but was never stopped through the launcher — correcting status.', 'err');
     lastPSStatus = 'stopped';
