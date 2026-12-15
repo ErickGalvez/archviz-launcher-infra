@@ -24,8 +24,15 @@ if exist "%~dp0host.config" (
 set HTTP_PORT=80
 set STREAMER_PORT=8888
 set STREAM_FPS=60
-set BITRATE_TARGET=20000000
-set BITRATE_MAX=25000000
+:: Bitrate: let WebRTC's congestion control choose it (Encoder.TargetBitrate stays -1), inside a cap.
+:: A fixed -PixelStreamingEncoderTargetBitrate overrides the congestion-controlled rate (VideoEncoderSingleLayerHardware.cpp),
+:: so the stream kept sending 20 Mbps whatever the path could carry: on this Grade-F-bufferbloat uplink (and on phones /
+:: the TURN relay, plus OneDrive & co. uploading in bursts) the queue filled, latency built up until frames dropped, it
+:: cleared, and filled again - the "smooth for a while, then lag" cycle seen with ArchViz 3 and Casa Wabi.
+:: 15 Mbps is plenty for 1600x900@60; MaxQP 51 lets the encoder trade quality for rate on a slow path instead of queuing.
+set WEBRTC_MAX_BITRATE=15000000
+set WEBRTC_START_BITRATE=4000000
+set WEBRTC_MIN_BITRATE=1000000
 :: ── PREFLIGHT ───────────────────────────────────────────────
 echo.
 echo  =====================================================
@@ -92,10 +99,12 @@ start "UE5 PixelStream" "%UE5_EXE%" ^
     -ForceRes ^
     -fps=%STREAM_FPS% ^
     -AudioMixer ^
-    -PixelStreamingEncoderTargetBitrate=%BITRATE_TARGET% ^
-    -PixelStreamingEncoderMaxBitrate=%BITRATE_MAX% ^
+    -PixelStreamingWebRTCMaxBitrate=%WEBRTC_MAX_BITRATE% ^
+    -PixelStreamingWebRTCStartBitrate=%WEBRTC_START_BITRATE% ^
+    -PixelStreamingWebRTCMinBitrate=%WEBRTC_MIN_BITRATE% ^
     -PixelStreamingEncoderMinQP=20 ^
-    -PixelStreamingEncoderMaxQP=40 ^
+    -PixelStreamingEncoderMaxQP=51 ^
+    -PixelStreamingDegradationPreference=MAINTAIN_FRAMERATE ^
     -PixelStreamingWebRTCMaxFps=%STREAM_FPS% ^
     -PixelStreamingWebRTCFps=%STREAM_FPS% ^
     -PixelStreamingEncoderCodec=H264 ^
