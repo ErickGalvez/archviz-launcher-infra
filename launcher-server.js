@@ -27,6 +27,9 @@ const CF_BAT  = path.join(BAT_DIR, 'expose_cloudflare_tunnel.bat');
 // swapping the streamed build is a host.config edit, not a code change.
 const HOST_CONFIG_FILE = path.join(BAT_DIR, 'host.config');
 const { parseHostConfig } = require('./host-config');
+const StreamProbe = require('./stream-probe');
+// How long a cold UE5 start may take to answer its first viewer (seen: ~60 s for Casa Wabi off a cold disk cache).
+const STREAM_READY_MAX_MS = 240 * 1000;
 const HOST_CFG = parseHostConfig(fs.existsSync(HOST_CONFIG_FILE) ? fs.readFileSync(HOST_CONFIG_FILE, 'utf8') : '');
 const HOST_NAME = HOST_CFG.HOST_NAME;
 const UE5_IMAGE = HOST_CFG.UE5_IMAGE;
@@ -291,7 +294,7 @@ async function launchPS() {
   psLaunchInProgress = true;
   // Safety valve — never let this lock stick forever if something downstream
   // hangs; force-reset also clears it immediately regardless of this timer.
-  const unlockSafety = setTimeout(() => { psLaunchInProgress = false; }, 60000);
+  const unlockSafety = setTimeout(() => { psLaunchInProgress = false; }, STREAM_READY_MAX_MS + 60000);
 
   if (!fs.existsSync(PS_BAT)) {
     clearTimeout(unlockSafety);
@@ -403,26 +406,34 @@ async function launchPS() {
       addLog('ps', 'Wilbur signaling server detected on port 80 ✓', 'ok');
       addLog('ps', 'Waiting for UE5 streamer to connect…', 'info');
 
-      let streamerDetected = false;
-      const pollStreamer = setInterval(() => {
-        if (streamerDetected) { clearInterval(pollStreamer); return; }
-        // Poll port 8888 to detect UE5 streamer
-        const s2 = net.createConnection({ port: 8888, host: '127.0.0.1' });
-        s2.setTimeout(500);
-        s2.on('connect', () => {
-          s2.destroy();
-          if (streamerDetected) return;
-          streamerDetected = true;
-          clearInterval(pollStreamer);
-          lastPSStatus = 'streaming';
-      broadcast('ps-status', { status: 'streaming' });
-          addLog('ps', 'UE5 streamer connected ✓ Stream is live!', 'ok');
-          clearTimeout(unlockSafety);
-          psLaunchInProgress = false;
-        });
-        s2.on('error', () => { try { s2.destroy(); } catch(e){} });
-        s2.on('timeout', () => { try { s2.destroy(); } catch(e){} });
-      }, 3000);
+      // Live = UE5 answers a probe viewer with a WebRTC offer (stream-probe.js). The old check connected to port 8888,
+      // which is Wilbur's own listener, so it said "live" before UE5 had even started loading, and the first visitor
+      // of every cold launch timed out on a black player.
+      const myProcess = psProcess;
+      const probeStart = Date.now();
+      let lastStage = '';
+      StreamProbe.waitUntilReady({
+        port: 80,
+        totalMs: STREAM_READY_MAX_MS,
+        isCancelled: () => psProcess !== myProcess || lastPSStatus !== 'running',
+        onAttempt: (n, r) => {
+          if (r.stage !== lastStage) {
+            lastStage = r.stage;
+            if (r.stage === 'offer' && !r.ready) addLog('ps', 'UE5 connected to Wilbur, still loading (no offer yet)…', 'info');
+          }
+        },
+      }).then((res) => {
+        if (res.cancelled) return;
+        if (res.ready) {
+          addLog('ps', `UE5 streamer ready ✓ answered a probe viewer (${Math.round((Date.now() - probeStart) / 1000)} s after Wilbur) — stream is live!`, 'ok');
+        } else {
+          addLog('ps', `UE5 did not answer a probe viewer within ${STREAM_READY_MAX_MS / 1000}s (last stage: ${res.last && res.last.stage}) — opening the stream anyway.`, 'err');
+        }
+        lastPSStatus = 'streaming';
+        broadcast('ps-status', { status: 'streaming' });
+        clearTimeout(unlockSafety);
+        psLaunchInProgress = false;
+      });
     });
     sock.on('error', () => { try { sock.destroy(); } catch(e){} });
     sock.on('timeout', () => { try { sock.destroy(); } catch(e){} });
@@ -1133,7 +1144,7 @@ function confirmTurn(id) {
 // is *kicked off*, not once Wilbur/UE5 are actually confirmed live.
 function watchLaunchOutcome(turnId, name) {
   const startedAt = Date.now();
-  const MAX_WAIT_MS = 60000; // comfortably past launchPS()'s own ~40s retry ceiling
+  const MAX_WAIT_MS = STREAM_READY_MAX_MS + 60000; // past launchPS()'s ~40s Wilbur retry ceiling + the UE5 readiness probe
   const check = setInterval(() => {
     const stillThisTurn = currentTurn && currentTurn.id === turnId && currentTurn.status === 'active';
     if (!stillThisTurn) { clearInterval(check); return; } // turn already ended some other way
