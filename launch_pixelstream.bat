@@ -29,9 +29,12 @@ set STREAM_FPS=60
 :: so the stream kept sending 20 Mbps whatever the path could carry: on this Grade-F-bufferbloat uplink (and on phones /
 :: the TURN relay, plus OneDrive & co. uploading in bursts) the queue filled, latency built up until frames dropped, it
 :: cleared, and filled again - the "smooth for a while, then lag" cycle seen with ArchViz 3 and Casa Wabi.
-:: 15 Mbps is plenty for 1600x900@60; MaxQP 51 lets the encoder trade quality for rate on a slow path instead of queuing.
-set WEBRTC_MAX_BITRATE=15000000
-set WEBRTC_START_BITRATE=4000000
+:: Fast camera pans change the whole frame at once. With MaxQP 51 the encoder answered that by dropping to huge blocks
+:: (static scenes and small motion like the koi stayed sharp). MaxQP 38 is a quality floor; when the path really is too
+:: slow, BALANCED lets WebRTC shed some resolution/fps instead of going blocky, so the queue still does not fill.
+:: Start at 8 Mbps so a sudden pan after standing still does not begin from a starved estimate; cap 20 Mbps (1600x900@60).
+set WEBRTC_MAX_BITRATE=20000000
+set WEBRTC_START_BITRATE=8000000
 set WEBRTC_MIN_BITRATE=1000000
 :: ── PREFLIGHT ───────────────────────────────────────────────
 echo.
@@ -103,8 +106,8 @@ start "UE5 PixelStream" "%UE5_EXE%" ^
     -PixelStreamingWebRTCStartBitrate=%WEBRTC_START_BITRATE% ^
     -PixelStreamingWebRTCMinBitrate=%WEBRTC_MIN_BITRATE% ^
     -PixelStreamingEncoderMinQP=20 ^
-    -PixelStreamingEncoderMaxQP=51 ^
-    -PixelStreamingDegradationPreference=MAINTAIN_FRAMERATE ^
+    -PixelStreamingEncoderMaxQP=38 ^
+    -PixelStreamingDegradationPreference=BALANCED ^
     -PixelStreamingWebRTCMaxFps=%STREAM_FPS% ^
     -PixelStreamingWebRTCFps=%STREAM_FPS% ^
     -PixelStreamingEncoderCodec=H264 ^
