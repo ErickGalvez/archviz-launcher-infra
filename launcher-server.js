@@ -182,7 +182,10 @@ function isProcessRunning(name) {
 // only this shell) regardless of what it's doing or showing right now.
 function killWilburWrapperShells() {
   return new Promise(resolve => {
-    exec(`wmic process where "CommandLine like '%start_wilbur.bat%'" get ProcessId`, { timeout: EXEC_TIMEOUT_MS }, (err, stdout) => {
+    // wmic is gone on current Windows 11 builds (it failed silently here, so every launch left a terminal behind);
+    // ask PowerShell/CIM instead. Name filter = only the cmd.exe wrapper, never this PowerShell query itself.
+    const ps = "Get-CimInstance Win32_Process -Filter \\\"Name='cmd.exe'\\\" | Where-Object { $_.CommandLine -like '*start_wilbur.bat*' -and $_.CommandLine -notlike '*Get-CimInstance*' } | ForEach-Object { $_.ProcessId }";
+    exec(`powershell -NoProfile -NonInteractive -Command "${ps}"`, { timeout: EXEC_TIMEOUT_MS }, (err, stdout) => {
       if (err || !stdout) return resolve(false);
       const pids = stdout.split(/\s+/).map(s => s.trim()).filter(s => /^\d+$/.test(s));
       if (pids.length === 0) return resolve(false);

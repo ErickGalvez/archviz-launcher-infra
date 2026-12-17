@@ -30,6 +30,7 @@ set SIGNAL_DIR=Y:\Installed Software\3D\UE5\UE_5.7\Engine\Plugins\Media\PixelStr
 if exist "%~dp0host.config" (
     for /f "usebackq tokens=1,2 delims==" %%A in ("%~dp0host.config") do (
         if "%%A"=="SIGNAL_DIR" set SIGNAL_DIR=%%B
+        if "%%A"=="MAX_VIEWERS" set MAX_VIEWERS=%%B
     )
 )
 set WDIR=!SIGNAL_DIR!\platform_scripts\cmd
@@ -45,4 +46,7 @@ cd /d "!WDIR!"
 set TURN_ARGS=
 if not "!TURN_SERVER!"=="" set TURN_ARGS=--turn !TURN_SERVER! --turn-user !TURN_USER! --turn-pass !TURN_PASS!
 
-call "!WDIR!\start.bat" !TURN_ARGS!
+:: At most MAX_VIEWERS browsers watch at once (each viewer is its own video upload from this PC; launcher's own
+:: readiness probe is short-lived). Over the limit Wilbur answers "subscribeFailed" and the page shows "full".
+if "!MAX_VIEWERS!"=="" set MAX_VIEWERS=3
+call "!WDIR!\start.bat" !TURN_ARGS! -- --max_players !MAX_VIEWERS!
